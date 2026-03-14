@@ -1,5 +1,6 @@
 import { router } from 'expo-router';
 import {
+  ChevronLeft,
   Dices,
   Gamepad2,
   IceCream2,
@@ -83,6 +84,15 @@ export default function SelectHabitScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.inner}>
+        {/* Header with back */}
+        <View style={styles.headerRow}>
+          <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+            <ChevronLeft size={24} color={C.white} />
+          </TouchableOpacity>
+          <Text style={styles.headerTitle}>Select Your Goal</Text>
+          <View style={{ width: 40 }} />
+        </View>
+
         <Text style={styles.title}>What would you like to{'\n'}overcome?</Text>
         <Text style={styles.subtitle}>
           Choose the habit you want to track and overcome. You can add more later.
@@ -141,7 +151,15 @@ export default function SelectHabitScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: C.bg },
-  inner: { flex: 1, paddingHorizontal: 20, paddingTop: 32 },
+  inner: { flex: 1, paddingHorizontal: 20, paddingTop: 12 },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 16,
+  },
+  backBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  headerTitle: { color: C.white, fontSize: 17, fontWeight: '700' },
   title: {
     color: C.white,
     fontSize: 28,

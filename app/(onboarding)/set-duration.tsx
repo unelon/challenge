@@ -1,14 +1,16 @@
 import { router, useLocalSearchParams } from 'expo-router';
+import { ChevronLeft } from 'lucide-react-native';
 import React, { useRef, useState } from 'react';
 import {
+  Dimensions,
   PanResponder,
   SafeAreaView,
-  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+import Svg, { Circle, Path } from 'react-native-svg';
 import { useAuth } from '@/lib/auth-context';
 
 const C = {
@@ -22,53 +24,83 @@ const C = {
   gray: '#9ca3af',
   grayDark: '#6b7280',
   track: '#1a3d1e',
-  presetBg: '#0d2a10',
-  presetSelected: '#14532d',
-  presetBorderSelected: '#22c55e',
 };
 
-const PRESETS = [
-  { label: '30D', days: 30 },
-  { label: '90D', days: 90 },
-  { label: '180D', days: 180 },
-  { label: '1Y', days: 365 },
+const SCREEN_W = Dimensions.get('window').width;
+const CLOCK_SIZE = Math.min(SCREEN_W - 64, 300);
+const RADIUS = (CLOCK_SIZE - 32) / 2;
+const CENTER = CLOCK_SIZE / 2;
+const STROKE = 10;
+
+const TICK_LABELS = [
+  { days: 30, label: '30' },
+  { days: 90, label: '90' },
+  { days: 180, label: '180' },
+  { days: 365, label: '365' },
 ];
 
-const QUOTES = [
-  { text: 'The journey of a thousand miles begins with a single step.', author: 'LAO TZU' },
-  { text: 'Every day is a new beginning. Take a deep breath and start again.', author: 'UNKNOWN' },
-  { text: 'Strength does not come from the body. It comes from the will of the soul.', author: 'GANDHI' },
-];
+function daysToAngle(days: number) {
+  return ((days - 1) / 364) * 360;
+}
+
+function angleToDays(angle: number) {
+  const normalized = ((angle % 360) + 360) % 360;
+  return Math.max(1, Math.min(365, Math.round((normalized / 360) * 364) + 1));
+}
+
+function polarToXY(angleDeg: number, r: number) {
+  const rad = ((angleDeg - 90) * Math.PI) / 180;
+  return { x: CENTER + r * Math.cos(rad), y: CENTER + r * Math.sin(rad) };
+}
+
+function arcPath(startAngle: number, endAngle: number, r: number) {
+  const start = polarToXY(startAngle, r);
+  const end = polarToXY(endAngle, r);
+  const sweep = endAngle - startAngle;
+  const largeArc = sweep > 180 ? 1 : 0;
+  return `M ${start.x} ${start.y} A ${r} ${r} 0 ${largeArc} 1 ${end.x} ${end.y}`;
+}
 
 function targetDateLabel(days: number): string {
   const d = new Date();
   d.setDate(d.getDate() + days);
-  return d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 export default function SetDurationScreen() {
-  const { habit, icon, emoji } = useLocalSearchParams<{ habit: string; icon: string; emoji: string }>();
+  const { habit, icon, emoji } = useLocalSearchParams<{
+    habit: string;
+    icon: string;
+    emoji: string;
+  }>();
   const { addChallenge } = useAuth();
   const [days, setDays] = useState(90);
   const [loading, setLoading] = useState(false);
-  const sliderWidth = useRef(0);
-  const quote = QUOTES[0];
+  const clockCenter = useRef({ x: 0, y: 0 });
+  const clockRef = useRef<View>(null);
 
-  const thumbPercent = (days - 1) / 364;
+  const angle = daysToAngle(days);
+  const thumb = polarToXY(angle, RADIUS);
+
+  function angleFromTouch(pageX: number, pageY: number) {
+    const dx = pageX - clockCenter.current.x;
+    const dy = pageY - clockCenter.current.y;
+    let deg = (Math.atan2(dy, dx) * 180) / Math.PI + 90;
+    if (deg < 0) deg += 360;
+    return deg;
+  }
 
   const panResponder = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: () => true,
       onPanResponderGrant: (evt) => {
-        if (!sliderWidth.current) return;
-        const ratio = Math.max(0, Math.min(1, evt.nativeEvent.locationX / sliderWidth.current));
-        setDays(Math.max(1, Math.min(365, Math.round(ratio * 364) + 1)));
+        const deg = angleFromTouch(evt.nativeEvent.pageX, evt.nativeEvent.pageY);
+        setDays(angleToDays(deg));
       },
       onPanResponderMove: (evt) => {
-        if (!sliderWidth.current) return;
-        const ratio = Math.max(0, Math.min(1, evt.nativeEvent.locationX / sliderWidth.current));
-        setDays(Math.max(1, Math.min(365, Math.round(ratio * 364) + 1)));
+        const deg = angleFromTouch(evt.nativeEvent.pageX, evt.nativeEvent.pageY);
+        setDays(angleToDays(deg));
       },
     })
   ).current;
@@ -88,60 +120,98 @@ export default function SetDurationScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        <Text style={styles.title}>How long is your first{'\n'}milestone?</Text>
+      <View style={styles.inner}>
+        {/* Header with back */}
+        <View style={styles.headerRow}>
+          <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+            <ChevronLeft size={24} color={C.white} />
+          </TouchableOpacity>
+          <Text style={styles.headerTitle}>Set Your Goal</Text>
+          <View style={{ width: 40 }} />
+        </View>
+
         <Text style={styles.subtitle}>
-          Every journey begins with a single commitment.{'\n'}Choose a timeframe that feels right for you.
+          Drag the dial to set your milestone duration
         </Text>
 
-        {/* Target date card */}
-        <View style={styles.targetCard}>
-          <Text style={styles.targetLabel}>TARGET DATE</Text>
-          <Text style={styles.targetDays}>{days} Days</Text>
-          <Text style={styles.targetDate}>Reaching milestone: {targetDateLabel(days)}</Text>
-        </View>
+        {/* Clock dial */}
+        <View
+          ref={clockRef}
+          style={styles.clockWrap}
+          onLayout={() => {
+            clockRef.current?.measureInWindow((x, y) => {
+              clockCenter.current = {
+                x: x + CLOCK_SIZE / 2,
+                y: y + CLOCK_SIZE / 2,
+              };
+            });
+          }}
+          {...panResponder.panHandlers}
+        >
+          <Svg width={CLOCK_SIZE} height={CLOCK_SIZE}>
+            {/* Background track */}
+            <Circle
+              cx={CENTER}
+              cy={CENTER}
+              r={RADIUS}
+              stroke={C.track}
+              strokeWidth={STROKE}
+              fill="none"
+            />
+            {/* Active arc */}
+            {angle > 0.5 && (
+              <Path
+                d={arcPath(0, Math.min(angle, 359.9), RADIUS)}
+                stroke={C.green}
+                strokeWidth={STROKE}
+                strokeLinecap="round"
+                fill="none"
+              />
+            )}
+          </Svg>
 
-        {/* Preset buttons */}
-        <View style={styles.presets}>
-          {PRESETS.map((p) => (
-            <TouchableOpacity
-              key={p.label}
-              style={[styles.preset, days === p.days && styles.presetSelected]}
-              onPress={() => setDays(p.days)}
-            >
-              <Text style={[styles.presetText, days === p.days && styles.presetTextSelected]}>
-                {p.label}
+          {/* Tick labels around the dial */}
+          {TICK_LABELS.map((t) => {
+            const pos = polarToXY(daysToAngle(t.days), RADIUS + 22);
+            return (
+              <Text
+                key={t.days}
+                style={[
+                  styles.tickLabel,
+                  { left: pos.x - 14, top: pos.y - 8 },
+                  days >= t.days && styles.tickLabelActive,
+                ]}
+              >
+                {t.label}
               </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
+            );
+          })}
 
-        {/* Slider card */}
-        <View style={styles.sliderCard}>
-          <View style={styles.sliderHeader}>
-            <Text style={styles.sliderTitle}>Fine-tune Duration</Text>
-            <Text style={styles.sliderValue}>{days} Days</Text>
-          </View>
+          {/* Thumb */}
           <View
-            style={styles.sliderTrack}
-            onLayout={(e) => { sliderWidth.current = e.nativeEvent.layout.width; }}
-            {...panResponder.panHandlers}
-          >
-            <View style={[styles.sliderFill, { width: `${thumbPercent * 100}%` }]} />
-            <View style={[styles.sliderThumb, { left: `${thumbPercent * 100}%` }]} />
-          </View>
-          <View style={styles.sliderLabels}>
-            <Text style={styles.sliderLabelText}>1 DAY</Text>
-            <Text style={styles.sliderLabelText}>365 DAYS</Text>
+            pointerEvents="none"
+            style={[
+              styles.thumb,
+              { left: thumb.x - 16, top: thumb.y - 16 },
+            ]}
+          />
+
+          {/* Center content */}
+          <View pointerEvents="none" style={styles.centerContent}>
+            <Text style={styles.centerDays}>{days}</Text>
+            <Text style={styles.centerDaysLabel}>DAYS</Text>
+            <Text style={styles.centerDate}>{targetDateLabel(days)}</Text>
           </View>
         </View>
 
         {/* Quote */}
         <View style={styles.quoteWrap}>
-          <Text style={styles.quoteText}>"{quote.text}"</Text>
-          <Text style={styles.quoteAuthor}>— {quote.author}</Text>
+          <Text style={styles.quoteText}>
+            "The journey of a thousand miles begins{'\n'}with a single step."
+          </Text>
+          <Text style={styles.quoteAuthor}>— LAO TZU</Text>
         </View>
-      </ScrollView>
+      </View>
 
       {/* Commit button */}
       <View style={styles.footer}>
@@ -162,128 +232,87 @@ export default function SetDurationScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: C.bg },
-  scroll: { paddingHorizontal: 20, paddingTop: 32, paddingBottom: 20 },
-
-  title: {
-    color: C.white,
-    fontSize: 28,
-    fontWeight: '800',
-    lineHeight: 36,
-    textAlign: 'center',
-    marginBottom: 12,
+  inner: {
+    flex: 1,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    alignItems: 'center',
   },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    alignSelf: 'stretch',
+    marginBottom: 8,
+  },
+  backBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  headerTitle: { color: C.white, fontSize: 17, fontWeight: '700' },
   subtitle: {
     color: C.gray,
     fontSize: 14,
     textAlign: 'center',
-    lineHeight: 20,
-    marginBottom: 24,
+    marginBottom: 32,
   },
 
-  // Target card
-  targetCard: {
-    backgroundColor: C.card,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: C.cardBorder,
-    padding: 24,
+  // Clock
+  clockWrap: {
+    width: CLOCK_SIZE,
+    height: CLOCK_SIZE,
     alignItems: 'center',
-    marginBottom: 16,
+    justifyContent: 'center',
+    marginBottom: 32,
   },
-  targetLabel: {
-    color: C.greenText,
+  thumb: {
+    position: 'absolute',
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: C.white,
+    borderWidth: 4,
+    borderColor: C.green,
+    shadowColor: C.green,
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.5,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  tickLabel: {
+    position: 'absolute',
+    color: C.grayDark,
     fontSize: 11,
     fontWeight: '700',
-    letterSpacing: 1.5,
-    marginBottom: 8,
+    width: 28,
+    textAlign: 'center',
   },
-  targetDays: {
-    color: C.white,
-    fontSize: 48,
-    fontWeight: '800',
-    marginBottom: 4,
+  tickLabelActive: {
+    color: C.greenText,
   },
-  targetDate: {
-    color: C.gray,
-    fontSize: 14,
-  },
-
-  // Presets
-  presets: {
-    flexDirection: 'row',
-    backgroundColor: C.presetBg,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: C.cardBorder,
-    padding: 4,
-    marginBottom: 16,
-    gap: 4,
-  },
-  preset: {
-    flex: 1,
-    paddingVertical: 10,
-    borderRadius: 9,
+  centerContent: {
+    position: 'absolute',
     alignItems: 'center',
-  },
-  presetSelected: {
-    backgroundColor: C.presetSelected,
-    borderWidth: 1,
-    borderColor: C.presetBorderSelected,
-  },
-  presetText: { color: C.gray, fontSize: 14, fontWeight: '600' },
-  presetTextSelected: { color: C.white },
-
-  // Slider
-  sliderCard: {
-    backgroundColor: C.card,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: C.cardBorder,
-    padding: 20,
-    marginBottom: 24,
-  },
-  sliderHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 20,
-  },
-  sliderTitle: { color: C.white, fontSize: 15, fontWeight: '600' },
-  sliderValue: { color: C.green, fontSize: 15, fontWeight: '700' },
-  sliderTrack: {
-    height: 6,
-    backgroundColor: C.track,
-    borderRadius: 3,
-    marginHorizontal: 8,
-    marginBottom: 8,
     justifyContent: 'center',
   },
-  sliderFill: {
-    height: 6,
-    backgroundColor: C.green,
-    borderRadius: 3,
-    position: 'absolute',
-    left: 0,
+  centerDays: {
+    color: C.white,
+    fontSize: 56,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
   },
-  sliderThumb: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: C.white,
-    borderWidth: 3,
-    borderColor: C.green,
-    position: 'absolute',
-    marginLeft: -11,
-    top: -8,
+  centerDaysLabel: {
+    color: C.grayDark,
+    fontSize: 13,
+    fontWeight: '700',
+    letterSpacing: 2,
+    marginTop: -4,
   },
-  sliderLabels: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: 4,
+  centerDate: {
+    color: C.gray,
+    fontSize: 12,
+    marginTop: 8,
   },
-  sliderLabelText: { color: C.grayDark, fontSize: 11, fontWeight: '600' },
 
   // Quote
-  quoteWrap: { alignItems: 'center', paddingHorizontal: 8 },
+  quoteWrap: { alignItems: 'center', paddingHorizontal: 16 },
   quoteText: {
     color: C.gray,
     fontSize: 14,
@@ -296,7 +325,6 @@ const styles = StyleSheet.create({
     color: C.green,
     fontSize: 12,
     fontWeight: '700',
-    fontStyle: 'italic',
     letterSpacing: 1,
   },
 
